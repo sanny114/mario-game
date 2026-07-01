@@ -85,7 +85,10 @@ function createWorlds() {
         { x: 112, y: 140, w: 16, h: 16, content: 'coin', revealed: true, used: false, bumpTimer: 0 }
       ],
       coins: [],
-      enemySpawns: [],
+      enemySpawns: [
+        { type: 'walker', x: 90, y: 192, minX: 84, maxX: 120 },
+        { type: 'walker', x: 130, y: 192, minX: 125, maxX: 155 }
+      ],
       vine: { x: 160, baseY: 140, growing: false, progress: 0 },
       spawn: { x: 40, y: 176 }
     }
@@ -110,7 +113,12 @@ function getSolids() {
 }
 
 function spawnEnemies() {
-  enemies = [];
+  enemies = world.enemySpawns.map((s) => {
+    if (s.type === 'walker') {
+      return { type: 'walker', x: s.x, y: s.y, w: 16, h: 16, vx: -30, minX: s.minX, maxX: s.maxX, state: 'alive', squashTimer: 0 };
+    }
+    return { type: 'spiker', x: s.x, y: s.homeY, w: 16, h: 16, homeY: s.homeY, state: 'hover', restTimer: 0 };
+  });
 }
 
 function switchWorld(destId, destSpawn) {
@@ -373,6 +381,80 @@ function updateMushrooms(dt) {
   }
 }
 
+function updateEnemies(dt) {
+  for (const e of enemies) {
+    if (e.type === 'walker') {
+      if (e.state === 'squashed') {
+        e.squashTimer -= dt;
+        if (e.squashTimer <= 0) e.dead = true;
+        continue;
+      }
+      e.x += e.vx * dt;
+      if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
+      if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
+    }
+  }
+  enemies = enemies.filter((e) => !e.dead);
+}
+
+function checkEnemyCollisions() {
+  for (const e of enemies) {
+    if (e.state === 'squashed') continue;
+    const overlapsX = player.x + player.w > e.x && player.x < e.x + e.w;
+    const overlapsY = player.y + player.h > e.y && player.y < e.y + e.h;
+    if (!overlapsX || !overlapsY) continue;
+    const stomp = e.type === 'walker' && player.vy > 0 && player.y + player.h < e.y + e.h / 3 + 6;
+    if (stomp) {
+      e.state = 'squashed';
+      e.squashTimer = 0.3;
+      player.vy = -200;
+    } else {
+      damagePlayer();
+    }
+  }
+}
+
+function drawEnemy(e) {
+  const x = Math.round(e.x);
+  const y = Math.round(e.y);
+  if (e.type === 'walker') {
+    if (e.state === 'squashed') {
+      ctx.fillStyle = '#8c5a28';
+      ctx.fillRect(x + 1, y + 10, 14, 6);
+      return;
+    }
+    ctx.fillStyle = '#8c5a28';
+    ctx.fillRect(x + 2, y + 2, 12, 9);
+    ctx.fillRect(x + 1, y + 5, 14, 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x + 4, y + 5, 3, 4);
+    ctx.fillRect(x + 9, y + 5, 3, 4);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(x + 5, y + 6, 2, 3);
+    ctx.fillRect(x + 9, y + 6, 2, 3);
+    ctx.fillStyle = '#503018';
+    ctx.fillRect(x + 2, y + 12, 5, 4);
+    ctx.fillRect(x + 9, y + 12, 5, 4);
+  } else {
+    ctx.fillStyle = '#404048';
+    ctx.fillRect(x + 3, y + 3, 10, 10);
+    ctx.fillStyle = '#606068';
+    ctx.fillRect(x + 4, y + 4, 4, 4);
+    ctx.fillStyle = '#282830';
+    ctx.fillRect(x + 7, y, 2, 3);
+    ctx.fillRect(x + 7, y + 13, 2, 3);
+    ctx.fillRect(x, y + 7, 3, 2);
+    ctx.fillRect(x + 13, y + 7, 3, 2);
+    ctx.fillRect(x + 2, y + 2, 2, 2);
+    ctx.fillRect(x + 12, y + 2, 2, 2);
+    ctx.fillRect(x + 2, y + 12, 2, 2);
+    ctx.fillRect(x + 12, y + 12, 2, 2);
+    ctx.fillStyle = '#f83800';
+    ctx.fillRect(x + 5, y + 8, 2, 2);
+    ctx.fillRect(x + 9, y + 8, 2, 2);
+  }
+}
+
 function checkMushroomPickup() {
   for (let i = mushrooms.length - 1; i >= 0; i--) {
     const m = mushrooms[i];
@@ -383,6 +465,7 @@ function checkMushroomPickup() {
       mushrooms.splice(i, 1);
       powerupTimer = 0.8;
       powerupFrame = 0;
+      playerPower = 'big';
     }
   }
 }
@@ -462,6 +545,8 @@ function update(dt) {
   updateMushrooms(dt);
   checkMushroomPickup();
   checkCoinPickup();
+  updateEnemies(dt);
+  checkEnemyCollisions();
 }
 
 function drawCoin(x, y) {
@@ -498,6 +583,7 @@ function render() {
   }
   for (const p of coinPops) drawCoin(p.x, p.y);
   for (const m of mushrooms) drawMushroom(m);
+  for (const e of enemies) drawEnemy(e);
 
   const blink = invincibleTimer > 0 && Math.floor(invincibleTimer * 10) % 2 === 0;
   if (!blink) {
@@ -556,6 +642,7 @@ function loop(now) {
   render();
   requestAnimationFrame(loop);
 }
+spawnEnemies();
 requestAnimationFrame(loop);
 </script>
 </body>

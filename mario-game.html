@@ -70,19 +70,107 @@ function drawCharacter(row, frame, x, y, w, h, facing) {
 }
 
 const GROUND_TOP = 208;
-const groundPlat = { x: 0, y: GROUND_TOP, w: 256, h: 32 };
-const pipePlat = { x: 200, y: 160, w: 32, h: 48 };
-const blocks = [
-  { x: 80, y: 140, w: 16, h: 16, used: false, bumpTimer: 0 },
-  { x: 96, y: 140, w: 16, h: 16, used: false, bumpTimer: 0 },
-  { x: 112, y: 140, w: 16, h: 16, used: false, bumpTimer: 0 }
-];
-const platforms = [groundPlat, pipePlat, ...blocks];
-const mushrooms = [];
+
+function createWorlds() {
+  return {
+    overworld: {
+      bg: '#5c94fc',
+      floor: 'ground',
+      groundTop: 208,
+      solids: [{ x: 0, y: 208, w: 256, h: 32 }],
+      pipes: [{ x: 200, y: 160, w: 32, h: 48, dest: 'underground', destSpawn: { x: 16, y: 0 } }],
+      blocks: [
+        { x: 80, y: 140, w: 16, h: 16, content: 'mushroom', revealed: true, used: false, bumpTimer: 0 },
+        { x: 96, y: 140, w: 16, h: 16, content: 'mushroom', revealed: true, used: false, bumpTimer: 0 },
+        { x: 112, y: 140, w: 16, h: 16, content: 'mushroom', revealed: true, used: false, bumpTimer: 0 }
+      ],
+      coins: [],
+      enemySpawns: [],
+      vine: { x: 160, baseY: 140, growing: false, progress: 0 },
+      spawn: { x: 40, y: 176 }
+    }
+  };
+}
+
+let gameState = 'playing';
+let coinCount = 0;
+let playerPower = 'small';
+let invincibleTimer = 0;
+let worlds = createWorlds();
+let currentWorldId = 'overworld';
+let world = worlds.overworld;
+let enemies = [];
+let coinPops = [];
+let mushrooms = [];
+let transition = null;
+let pipeAnim = null;
+
+function getSolids() {
+  return [...world.solids, ...world.pipes, ...world.blocks.filter((b) => b.revealed)];
+}
+
+function spawnEnemies() {
+  enemies = [];
+}
+
+function switchWorld(destId, destSpawn) {
+  gameState = 'transition';
+  transition = {
+    t: 0,
+    dur: 0.4,
+    midFired: false,
+    onMid: () => {
+      currentWorldId = destId;
+      world = worlds[destId];
+      player.x = destSpawn.x;
+      player.y = destSpawn.y;
+      player.vx = 0;
+      player.vy = 0;
+      player.onGround = false;
+      player.climbing = false;
+      mushrooms = [];
+      coinPops = [];
+      spawnEnemies();
+    }
+  };
+}
+
+function resetGame() {
+  worlds = createWorlds();
+  currentWorldId = 'overworld';
+  world = worlds.overworld;
+  coinCount = 0;
+  playerPower = 'small';
+  invincibleTimer = 0;
+  mushrooms = [];
+  coinPops = [];
+  transition = null;
+  pipeAnim = null;
+  player.x = world.spawn.x;
+  player.y = world.spawn.y;
+  player.vx = 0;
+  player.vy = 0;
+  player.onGround = true;
+  player.facing = 1;
+  player.crouching = false;
+  player.climbing = false;
+  spawnEnemies();
+  gameState = 'playing';
+}
+
+function damagePlayer() {
+  if (invincibleTimer > 0 || powerupTimer > 0) return;
+  if (playerPower === 'big') {
+    playerPower = 'small';
+    invincibleTimer = 1.5;
+  } else {
+    gameState = 'gameover';
+  }
+}
 
 function drawGround() {
   for (let x = 0; x < 256; x += 16) {
-    for (let y = GROUND_TOP; y < 240; y += 16) {
+    for (let y = world.groundTop; y < 240; y += 16) {
       ctx.fillStyle = '#b45a1c';
       ctx.fillRect(x, y, 16, 16);
       ctx.fillStyle = '#7a3b0f';
@@ -180,6 +268,7 @@ window.addEventListener('keydown', (e) => {
     mashTimestamps = mashTimestamps.filter((t) => now - t < 1000);
     if (mashTimestamps.length >= 5) mashTimer = 2;
   }
+  if (e.key === 'Enter' && gameState === 'gameover') resetGame();
   keys[e.key] = true;
 });
 window.addEventListener('keyup', (e) => {
@@ -194,7 +283,7 @@ let powerupFrame = 0;
 function landOnPlatforms(entity, newY) {
   let onGround = false;
   let resultY = newY;
-  for (const plat of platforms) {
+  for (const plat of getSolids()) {
     const overlapsX = entity.x + entity.w > plat.x && entity.x < plat.x + plat.w;
     if (!overlapsX) continue;
     const wasAbove = entity.y + entity.h <= plat.y + 1;
@@ -224,7 +313,7 @@ function spawnMushroom(block) {
 function hitBlocksFromBelow(newY) {
   if (player.vy >= 0) return newY;
   const centerX = player.x + player.w / 2;
-  for (const block of blocks) {
+  for (const block of world.blocks) {
     if (block.used) continue;
     if (centerX < block.x || centerX >= block.x + block.w) continue;
     const wasBelow = player.y >= block.y + block.h - 1;
@@ -232,7 +321,14 @@ function hitBlocksFromBelow(newY) {
     if (wasBelow && willHit) {
       block.used = true;
       block.bumpTimer = 0.2;
-      spawnMushroom(block);
+      if (block.content === 'mushroom') {
+        spawnMushroom(block);
+      } else if (block.content === 'coin') {
+        coinCount++;
+        coinPops.push({ x: block.x + 3, y: block.y - 10, t: 0 });
+      } else if (block.content === 'vine') {
+        world.vine.growing = true;
+      }
       player.vy = 60;
       newY = block.y + block.h;
     }
@@ -266,7 +362,7 @@ function updateMushrooms(dt) {
       m.vx = -Math.abs(m.vx);
     }
 
-    for (const plat of [pipePlat, ...blocks]) {
+    for (const plat of [...world.pipes, ...world.blocks.filter((b) => b.revealed)]) {
       const overlapsX = m.x + m.w > plat.x && m.x < plat.x + plat.w;
       const overlapsY = m.y + m.h > plat.y && m.y < plat.y + plat.h;
       if (overlapsX && overlapsY) {
@@ -292,7 +388,26 @@ function checkMushroomPickup() {
 }
 
 function update(dt) {
-  for (const block of blocks) {
+  if (gameState === 'transition') {
+    transition.t += dt;
+    if (!transition.midFired && transition.t >= transition.dur / 2) {
+      transition.midFired = true;
+      transition.onMid();
+    }
+    if (transition.t >= transition.dur) {
+      transition = null;
+      gameState = 'playing';
+    }
+    return;
+  }
+  if (gameState === 'gameover') return;
+  if (invincibleTimer > 0) invincibleTimer = Math.max(0, invincibleTimer - dt);
+  for (const p of coinPops) {
+    p.t += dt;
+    p.y -= 40 * dt;
+  }
+  coinPops = coinPops.filter((p) => p.t < 0.5);
+  for (const block of world.blocks) {
     if (block.bumpTimer > 0) block.bumpTimer = Math.max(0, block.bumpTimer - dt);
   }
   if (mashTimer > 0) mashTimer = Math.max(0, mashTimer - dt);
@@ -336,38 +451,86 @@ function update(dt) {
   checkMushroomPickup();
 }
 
+function drawCoin(x, y) {
+  ctx.fillStyle = '#f8b800';
+  ctx.fillRect(x + 3, y + 1, 6, 10);
+  ctx.fillRect(x + 2, y + 2, 8, 8);
+  ctx.fillStyle = '#fce8a0';
+  ctx.fillRect(x + 4, y + 3, 2, 6);
+}
+
+function drawHUD() {
+  ctx.font = 'bold 8px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#000000';
+  ctx.fillText('COIN x' + coinCount, 9, 13);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('COIN x' + coinCount, 8, 12);
+}
+
 function render() {
   ctx.save();
   ctx.scale(RENDER_SCALE, RENDER_SCALE);
 
-  ctx.fillStyle = '#5c94fc';
+  ctx.fillStyle = world.bg;
   ctx.fillRect(0, 0, 256, 240);
 
-  drawGround();
-  drawPipe(pipePlat);
-  for (const block of blocks) drawBlock(block);
+  if (world.floor === 'ground') drawGround();
+  for (const p of world.pipes) drawPipe(p);
+  for (const block of world.blocks) {
+    if (block.revealed) drawBlock(block);
+  }
+  for (const c of world.coins) {
+    if (!c.taken) drawCoin(c.x, c.y);
+  }
+  for (const p of coinPops) drawCoin(p.x, p.y);
   for (const m of mushrooms) drawMushroom(m);
 
-  let row;
-  let frame;
-  if (powerupTimer > 0) {
-    row = ROW_POWERUP;
-    frame = powerupFrame;
-  } else if (player.crouching) {
-    row = ROW_CROUCH;
-    frame = Math.min(4, Math.floor(crouchAnimTimer / 0.05));
-  } else if (!player.onGround) {
-    row = mashTimer > 0 ? ROW_MASH : ROW_WALK;
-    frame = 2;
-  } else if (player.vx !== 0) {
-    row = mashTimer > 0 ? ROW_MASH : (Math.abs(player.vx) > MOVE_SPEED ? ROW_RUN : ROW_WALK);
-    frame = Math.floor(walkAnimTimer / 0.08) % 5;
-  } else {
-    row = mashTimer > 0 ? ROW_MASH : ROW_WALK;
-    frame = 0;
+  const blink = invincibleTimer > 0 && Math.floor(invincibleTimer * 10) % 2 === 0;
+  if (!blink) {
+    let row;
+    let frame;
+    if (powerupTimer > 0) {
+      row = ROW_POWERUP;
+      frame = powerupFrame;
+    } else if (player.crouching) {
+      row = ROW_CROUCH;
+      frame = Math.min(4, Math.floor(crouchAnimTimer / 0.05));
+    } else if (!player.onGround) {
+      row = mashTimer > 0 ? ROW_MASH : ROW_WALK;
+      frame = 2;
+    } else if (player.vx !== 0) {
+      row = mashTimer > 0 ? ROW_MASH : (Math.abs(player.vx) > MOVE_SPEED ? ROW_RUN : ROW_WALK);
+      frame = Math.floor(walkAnimTimer / 0.08) % 5;
+    } else {
+      row = mashTimer > 0 ? ROW_MASH : ROW_WALK;
+      frame = 0;
+    }
+    const size = playerPower === 'big' ? 38 : 32;
+    const dx = Math.round(player.x + (player.w - size) / 2);
+    const dy = Math.round(player.y + player.h - size);
+    drawCharacter(row, frame, dx, dy, size, size, player.facing);
   }
 
-  drawCharacter(row, frame, Math.round(player.x), Math.round(player.y), player.w, player.h, player.facing);
+  drawHUD();
+
+  if (transition) {
+    const half = transition.dur / 2;
+    const alpha = transition.t < half ? transition.t / half : 1 - (transition.t - half) / half;
+    ctx.fillStyle = 'rgba(0,0,0,' + Math.min(1, Math.max(0, alpha)) + ')';
+    ctx.fillRect(0, 0, 256, 240);
+  }
+
+  if (gameState === 'gameover') {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, 256, 240);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('GAME OVER', 128, 110);
+    ctx.font = 'bold 8px monospace';
+    ctx.fillText('PRESS ENTER or RESET', 128, 130);
+  }
 
   ctx.restore();
 }

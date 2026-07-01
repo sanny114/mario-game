@@ -80,9 +80,9 @@ function createWorlds() {
       solids: [{ x: 0, y: 208, w: 256, h: 32 }],
       pipes: [{ x: 200, y: 160, w: 32, h: 48, dest: 'underground', destSpawn: { x: 16, y: 0 } }],
       blocks: [
-        { x: 80, y: 140, w: 16, h: 16, content: 'mushroom', revealed: true, used: false, bumpTimer: 0 },
+        { x: 80, y: 140, w: 16, h: 16, content: 'coin', revealed: true, used: false, bumpTimer: 0 },
         { x: 96, y: 140, w: 16, h: 16, content: 'mushroom', revealed: true, used: false, bumpTimer: 0 },
-        { x: 112, y: 140, w: 16, h: 16, content: 'mushroom', revealed: true, used: false, bumpTimer: 0 }
+        { x: 112, y: 140, w: 16, h: 16, content: 'coin', revealed: true, used: false, bumpTimer: 0 }
       ],
       coins: [],
       enemySpawns: [],
@@ -387,6 +387,18 @@ function checkMushroomPickup() {
   }
 }
 
+function checkCoinPickup() {
+  for (const c of world.coins) {
+    if (c.taken) continue;
+    const overlapsX = player.x + player.w > c.x && player.x < c.x + 12;
+    const overlapsY = player.y + player.h > c.y && player.y < c.y + 12;
+    if (overlapsX && overlapsY) {
+      c.taken = true;
+      coinCount++;
+    }
+  }
+}
+
 function update(dt) {
   if (gameState === 'transition') {
     transition.t += dt;
@@ -449,6 +461,7 @@ function update(dt) {
 
   updateMushrooms(dt);
   checkMushroomPickup();
+  checkCoinPickup();
 }
 
 function drawCoin(x, y) {

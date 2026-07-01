@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>ファミコン風マリオゲーム</title>
+<style>
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+    font-family: monospace;
+    color: #fff;
+  }
+  canvas {
+    border: 4px solid #fff;
+  }
+  #hint {
+    margin-top: 12px;
+    font-size: 14px;
+    color: #fff;
+    text-align: center;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas" width="768" height="720" style="width:768px;height:720px;"></canvas>
+<div id="hint">
+  ← → : 歩く　　Shift + ← → : 走る　　↓ : しゃがむ　　Space / ↑ : ジャンプ<br>
+  ジャンプボタンを連打すると見た目が変化／「?」ブロックを下から叩くとキノコが出現し、触れるとパワーアップ演出
+</div>
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const RENDER_SCALE = 3;
+
+const spriteSheet = new Image();
+spriteSheet.src = 'sprite-sheet-transparent.png';
+const SHEET_COLS = 5;
+const SHEET_ROWS = 5;
+const ROW_WALK = 0;
+const ROW_RUN = 1;
+const ROW_CROUCH = 2;
+const ROW_POWERUP = 3;
+const ROW_MASH = 4;
+
+function getFrameSize() {
+  if (!spriteSheet.complete || !spriteSheet.naturalWidth) return null;
+  return { w: spriteSheet.naturalWidth / SHEET_COLS, h: spriteSheet.naturalHeight / SHEET_ROWS };
+}
+
+function drawCharacter(row, frame, x, y, w, h, facing) {
+  const fs = getFrameSize();
+  if (!fs) return;
+  const sx = frame * fs.w;
+  const sy = row * fs.h;
+  ctx.save();
+  if (facing === -1) {
+    ctx.translate(x + w, y);
+    ctx.scale(-1, 1);
+    ctx.drawImage(spriteSheet, sx, sy, fs.w, fs.h, 0, 0, w, h);
+  } else {
+    ctx.drawImage(spriteSheet, sx, sy, fs.w, fs.h, x, y, w, h);
+  }
+  ctx.restore();
+}
+
+const GROUND_TOP = 208;
+const groundPlat = { x: 0, y: GROUND_TOP, w: 256, h: 32 };
+const pipePlat = { x: 200, y: 160, w: 32, h: 48 };
+const blocks = [
+  { x: 80, y: 140, w: 16, h: 16, used: false, bumpTimer: 0 },
+  { x: 96, y: 140, w: 16, h: 16, used: false, bumpTimer: 0 },
+  { x: 112, y: 140, w: 16, h: 16, used: false, bumpTimer: 0 }
+];
+const platforms = [groundPlat, pipePlat, ...blocks];
+const mushrooms = [];
+
+function drawGround() {
+  for (let x = 0; x < 256; x += 16) {
+    for (let y = GROUND_TOP; y < 240; y += 16) {
+      ctx.fillStyle = '#b45a1c';
+      ctx.fillRect(x, y, 16, 16);
+      ctx.fillStyle = '#7a3b0f';
+      ctx.fillRect(x, y, 16, 1);
+      ctx.fillRect(x, y, 1, 16);
+      ctx.fillStyle = '#d97a34';
+      ctx.fillRect(x + 1, y + 1, 2, 2);
+      ctx.fillRect(x + 9, y + 9, 2, 2);
+    }
+  }
+}
+
+function drawPipe(p) {
+  ctx.fillStyle = '#00a800';
+  ctx.fillRect(p.x, p.y, p.w, p.h);
+  ctx.fillStyle = '#006000';
+  ctx.fillRect(p.x, p.y, 2, p.h);
+  ctx.fillRect(p.x + p.w - 2, p.y, 2, p.h);
+  ctx.fillStyle = '#00d800';
+  ctx.fillRect(p.x - 4, p.y, p.w + 8, 8);
+  ctx.fillStyle = '#006000';
+  ctx.fillRect(p.x - 4, p.y, p.w + 8, 2);
+  ctx.fillRect(p.x - 4, p.y, 2, 8);
+  ctx.fillRect(p.x + p.w + 2, p.y, 2, 8);
+}
+
+function drawBlock(b) {
+  const offsetY = b.bumpTimer > 0 ? -Math.sin((0.2 - b.bumpTimer) / 0.2 * Math.PI) * 4 : 0;
+  const y = b.y + offsetY;
+  if (b.used) {
+    ctx.fillStyle = '#7a5030';
+    ctx.fillRect(b.x, y, b.w, b.h);
+    ctx.fillStyle = '#503018';
+    ctx.fillRect(b.x, y, b.w, 2);
+    ctx.fillRect(b.x, y + b.h - 2, b.w, 2);
+    ctx.fillRect(b.x, y, 2, b.h);
+    ctx.fillRect(b.x + b.w - 2, y, 2, b.h);
+    return;
+  }
+  ctx.fillStyle = '#e8a032';
+  ctx.fillRect(b.x, y, b.w, b.h);
+  ctx.fillStyle = '#a05000';
+  ctx.fillRect(b.x, y, b.w, 2);
+  ctx.fillRect(b.x, y + b.h - 2, b.w, 2);
+  ctx.fillRect(b.x, y, 2, b.h);
+  ctx.fillRect(b.x + b.w - 2, y, 2, b.h);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 10px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('?', b.x + b.w / 2, y + b.h - 4);
+}
+
+function drawMushroom(m) {
+  const x = Math.round(m.x);
+  const y = Math.round(m.y);
+  ctx.fillStyle = '#d82800';
+  ctx.fillRect(x, y + 2, 16, 8);
+  ctx.fillRect(x + 2, y, 12, 3);
+  ctx.fillStyle = '#f8f8f8';
+  ctx.fillRect(x + 2, y + 4, 3, 3);
+  ctx.fillRect(x + 11, y + 4, 3, 3);
+  ctx.fillRect(x + 6, y + 1, 4, 3);
+  ctx.fillStyle = '#f8d8a8';
+  ctx.fillRect(x + 4, y + 10, 8, 6);
+}
+
+const PLAYER_W = 32;
+const PLAYER_H = 32;
+const player = {
+  x: 40,
+  y: GROUND_TOP - PLAYER_H,
+  w: PLAYER_W,
+  h: PLAYER_H,
+  vx: 0,
+  vy: 0,
+  onGround: true,
+  facing: 1,
+  crouching: false
+};
+
+const GRAVITY = 900;
+const JUMP_VELOCITY = -390;
+const MOVE_SPEED = 90;
+const RUN_SPEED = 150;
+
+const keys = {};
+let mashTimestamps = [];
+let mashTimer = 0;
+
+window.addEventListener('keydown', (e) => {
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
+  if ((e.key === ' ' || e.key === 'ArrowUp') && !e.repeat) {
+    const now = performance.now();
+    mashTimestamps.push(now);
+    mashTimestamps = mashTimestamps.filter((t) => now - t < 1000);
+    if (mashTimestamps.length >= 5) mashTimer = 2;
+  }
+  keys[e.key] = true;
+});
+window.addEventListener('keyup', (e) => {
+  keys[e.key] = false;
+});
+
+let walkAnimTimer = 0;
+let crouchAnimTimer = 0;
+let powerupTimer = 0;
+let powerupFrame = 0;
+
+function landOnPlatforms(entity, newY) {
+  let onGround = false;
+  let resultY = newY;
+  for (const plat of platforms) {
+    const overlapsX = entity.x + entity.w > plat.x && entity.x < plat.x + plat.w;
+    if (!overlapsX) continue;
+    const wasAbove = entity.y + entity.h <= plat.y + 1;
+    const willReach = newY + entity.h >= plat.y;
+    if (entity.vy >= 0 && wasAbove && willReach) {
+      resultY = plat.y - entity.h;
+      onGround = true;
+    }
+  }
+  if (onGround) entity.vy = 0;
+  return { y: onGround ? resultY : newY, onGround };
+}
+
+function spawnMushroom(block) {
+  mushrooms.push({
+    x: block.x,
+    y: block.y,
+    w: 16,
+    h: 16,
+    vx: 40,
+    vy: 0,
+    state: 'emerging',
+    targetY: block.y - 16
+  });
+}
+
+function hitBlocksFromBelow(newY) {
+  if (player.vy >= 0) return newY;
+  const centerX = player.x + player.w / 2;
+  for (const block of blocks) {
+    if (block.used) continue;
+    if (centerX < block.x || centerX >= block.x + block.w) continue;
+    const wasBelow = player.y >= block.y + block.h - 1;
+    const willHit = newY <= block.y + block.h;
+    if (wasBelow && willHit) {
+      block.used = true;
+      block.bumpTimer = 0.2;
+      spawnMushroom(block);
+      player.vy = 60;
+      newY = block.y + block.h;
+    }
+    break;
+  }
+  return newY;
+}
+
+function updateMushrooms(dt) {
+  for (const m of mushrooms) {
+    if (m.state === 'emerging') {
+      m.y -= 60 * dt;
+      if (m.y <= m.targetY) {
+        m.y = m.targetY;
+        m.state = 'active';
+      }
+      continue;
+    }
+
+    m.vy += GRAVITY * dt;
+    const newMY = m.y + m.vy * dt;
+    const landing = landOnPlatforms(m, newMY);
+    m.y = landing.y;
+
+    m.x += m.vx * dt;
+    if (m.x <= 0) {
+      m.x = 0;
+      m.vx = Math.abs(m.vx);
+    } else if (m.x + m.w >= 256) {
+      m.x = 256 - m.w;
+      m.vx = -Math.abs(m.vx);
+    }
+
+    for (const plat of [pipePlat, ...blocks]) {
+      const overlapsX = m.x + m.w > plat.x && m.x < plat.x + plat.w;
+      const overlapsY = m.y + m.h > plat.y && m.y < plat.y + plat.h;
+      if (overlapsX && overlapsY) {
+        m.x -= m.vx * dt;
+        m.vx *= -1;
+      }
+    }
+  }
+}
+
+function checkMushroomPickup() {
+  for (let i = mushrooms.length - 1; i >= 0; i--) {
+    const m = mushrooms[i];
+    if (m.state !== 'active') continue;
+    const overlapsX = player.x + player.w > m.x && player.x < m.x + m.w;
+    const overlapsY = player.y + player.h > m.y && player.y < m.y + m.h;
+    if (overlapsX && overlapsY) {
+      mushrooms.splice(i, 1);
+      powerupTimer = 0.8;
+      powerupFrame = 0;
+    }
+  }
+}
+
+function update(dt) {
+  for (const block of blocks) {
+    if (block.bumpTimer > 0) block.bumpTimer = Math.max(0, block.bumpTimer - dt);
+  }
+  if (mashTimer > 0) mashTimer = Math.max(0, mashTimer - dt);
+
+  if (powerupTimer > 0) {
+    powerupTimer = Math.max(0, powerupTimer - dt);
+    powerupFrame = Math.min(4, Math.floor((0.8 - powerupTimer) / 0.8 * 5));
+    return;
+  }
+
+  player.crouching = !!keys['ArrowDown'] && player.onGround;
+  if (player.crouching) {
+    player.vx = 0;
+    crouchAnimTimer = Math.min(0.2, crouchAnimTimer + dt);
+  } else {
+    crouchAnimTimer = Math.max(0, crouchAnimTimer - dt * 3);
+    player.vx = 0;
+    const speed = keys['Shift'] ? RUN_SPEED : MOVE_SPEED;
+    if (keys['ArrowLeft']) { player.vx = -speed; player.facing = -1; }
+    if (keys['ArrowRight']) { player.vx = speed; player.facing = 1; }
+
+    player.x += player.vx * dt;
+    player.x = Math.max(0, Math.min(256 - player.w, player.x));
+
+    if ((keys['ArrowUp'] || keys[' ']) && player.onGround) {
+      player.vy = JUMP_VELOCITY;
+      player.onGround = false;
+    }
+  }
+
+  player.vy += GRAVITY * dt;
+  let newY = player.y + player.vy * dt;
+  newY = hitBlocksFromBelow(newY);
+  const landing = landOnPlatforms(player, newY);
+  player.y = landing.y;
+  player.onGround = landing.onGround;
+
+  walkAnimTimer = player.vx !== 0 ? walkAnimTimer + dt : 0;
+
+  updateMushrooms(dt);
+  checkMushroomPickup();
+}
+
+function render() {
+  ctx.save();
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+
+  ctx.fillStyle = '#5c94fc';
+  ctx.fillRect(0, 0, 256, 240);
+
+  drawGround();
+  drawPipe(pipePlat);
+  for (const block of blocks) drawBlock(block);
+  for (const m of mushrooms) drawMushroom(m);
+
+  let row;
+  let frame;
+  if (powerupTimer > 0) {
+    row = ROW_POWERUP;
+    frame = powerupFrame;
+  } else if (player.crouching) {
+    row = ROW_CROUCH;
+    frame = Math.min(4, Math.floor(crouchAnimTimer / 0.05));
+  } else if (!player.onGround) {
+    row = mashTimer > 0 ? ROW_MASH : ROW_WALK;
+    frame = 2;
+  } else if (player.vx !== 0) {
+    row = mashTimer > 0 ? ROW_MASH : (Math.abs(player.vx) > MOVE_SPEED ? ROW_RUN : ROW_WALK);
+    frame = Math.floor(walkAnimTimer / 0.08) % 5;
+  } else {
+    row = mashTimer > 0 ? ROW_MASH : ROW_WALK;
+    frame = 0;
+  }
+
+  drawCharacter(row, frame, Math.round(player.x), Math.round(player.y), player.w, player.h, player.facing);
+
+  ctx.restore();
+}
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.033);
+  lastTime = now;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -450,7 +450,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 
 ```js
       enemySpawns: [
-        { type: 'walker', x: 40, y: 192, minX: 30, maxX: 75 },
+        { type: 'walker', x: 90, y: 192, minX: 84, maxX: 120 },
         { type: 'walker', x: 130, y: 192, minX: 125, maxX: 155 }
       ],
 ```

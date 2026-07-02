@@ -531,9 +531,7 @@ function updateEnemies(dt) {
       const px = player.x + player.w / 2;
       const ex = e.x + e.w / 2;
       if (e.state === 'hover') {
-        const step = Math.min(40 * dt, Math.abs(px - ex));
-        e.x += Math.sign(px - ex) * step;
-        if (Math.abs(px - ex) < 6 && px >= 80) e.state = 'dive';
+        if (Math.abs(px - ex) < 20) e.state = 'dive';
       } else if (e.state === 'dive') {
         e.y += 260 * dt;
         if (e.y + e.h >= world.groundTop) {

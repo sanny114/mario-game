@@ -170,8 +170,7 @@ function createWorlds() {
       coins: [],
       enemySpawns: [
         { type: 'walker', x: 90, y: 192, minX: 84, maxX: 120 },
-        { type: 'walker', x: 130, y: 192, minX: 125, maxX: 155 },
-        { type: 'spiker', x: 128, homeY: 24 }
+        { type: 'walker', x: 130, y: 192, minX: 125, maxX: 155 }
       ],
       vine: { x: 160, baseY: 140, growing: false, progress: 0 },
       spawn: { x: 40, y: 176 }
@@ -562,10 +561,14 @@ function updateEnemies(dt) {
 }
 
 function checkEnemyCollisions() {
+  const hx = player.x + 8;
+  const hw = player.w - 16;
+  const hy = player.y + 6;
+  const hh = player.h - 6;
   for (const e of enemies) {
     if (e.state === 'squashed') continue;
-    const overlapsX = player.x + player.w > e.x && player.x < e.x + e.w;
-    const overlapsY = player.y + player.h > e.y && player.y < e.y + e.h;
+    const overlapsX = hx + hw > e.x && hx < e.x + e.w;
+    const overlapsY = hy + hh > e.y && hy < e.y + e.h;
     if (!overlapsX || !overlapsY) continue;
     const stomp = e.type === 'walker' && player.vy > 0 && player.y + player.h < e.y + e.h / 3 + 6;
     if (stomp) {

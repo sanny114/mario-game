@@ -82,7 +82,8 @@ function createWorlds() {
       blocks: [
         { x: 80, y: 140, w: 16, h: 16, content: 'coin', revealed: true, used: false, bumpTimer: 0 },
         { x: 96, y: 140, w: 16, h: 16, content: 'mushroom', revealed: true, used: false, bumpTimer: 0 },
-        { x: 112, y: 140, w: 16, h: 16, content: 'coin', revealed: true, used: false, bumpTimer: 0 }
+        { x: 112, y: 140, w: 16, h: 16, content: 'coin', revealed: true, used: false, bumpTimer: 0 },
+        { x: 160, y: 140, w: 16, h: 16, content: 'vine', revealed: false, used: false, bumpTimer: 0 }
       ],
       coins: [],
       enemySpawns: [
@@ -107,6 +108,29 @@ function createWorlds() {
       enemySpawns: [],
       vine: null,
       spawn: { x: 16, y: 0 }
+    },
+    sky: {
+      bg: '#a8d8f8',
+      floor: 'none',
+      groundTop: 240,
+      solids: [
+        { x: 0, y: 200, w: 96, h: 12 },
+        { x: 120, y: 176, w: 72, h: 12 },
+        { x: 48, y: 120, w: 88, h: 12 },
+        { x: 168, y: 96, w: 64, h: 12 }
+      ],
+      pipes: [],
+      blocks: [],
+      coins: [
+        { x: 16, y: 176, taken: false }, { x: 40, y: 176, taken: false }, { x: 64, y: 176, taken: false },
+        { x: 128, y: 152, taken: false }, { x: 152, y: 152, taken: false }, { x: 176, y: 152, taken: false },
+        { x: 56, y: 96, taken: false }, { x: 80, y: 96, taken: false }, { x: 104, y: 96, taken: false },
+        { x: 176, y: 72, taken: false }, { x: 200, y: 72, taken: false },
+        { x: 96, y: 48, taken: false }, { x: 120, y: 48, taken: false }, { x: 144, y: 48, taken: false }, { x: 168, y: 48, taken: false }
+      ],
+      enemySpawns: [],
+      vine: null,
+      spawn: { x: 8, y: 168 }
     }
   };
 }
@@ -355,6 +379,7 @@ function hitBlocksFromBelow(newY) {
     const wasBelow = player.y >= block.y + block.h - 1;
     const willHit = newY <= block.y + block.h;
     if (wasBelow && willHit) {
+      block.revealed = true;
       block.used = true;
       block.bumpTimer = 0.2;
       if (block.content === 'mushroom') {
@@ -548,6 +573,30 @@ function checkPipeEntry() {
   return false;
 }
 
+function vineTopY() {
+  const v = world.vine;
+  return v.baseY - v.baseY * v.progress;
+}
+
+function updateVine(dt) {
+  const v = world.vine;
+  if (!v || !v.growing) return;
+  if (v.progress < 1) v.progress = Math.min(1, v.progress + dt / 2);
+}
+
+function drawVine() {
+  const v = world.vine;
+  if (!v || v.progress === 0) return;
+  const top = vineTopY();
+  ctx.fillStyle = '#00a800';
+  ctx.fillRect(v.x + 5, top, 6, v.baseY - top);
+  ctx.fillStyle = '#00d800';
+  for (let y = v.baseY - 10; y > top + 4; y -= 14) {
+    ctx.fillRect(v.x, y, 6, 4);
+    ctx.fillRect(v.x + 10, y - 7, 6, 4);
+  }
+}
+
 function update(dt) {
   if (gameState === 'transition') {
     transition.t += dt;
@@ -590,6 +639,35 @@ function update(dt) {
   }
 
   if (keys['ArrowDown'] && checkPipeEntry()) return;
+  updateVine(dt);
+  const v = world.vine;
+  const cx = player.x + player.w / 2;
+  const onVineColumn = v && v.progress >= 1 && cx >= v.x && cx <= v.x + 16;
+  if (!player.climbing && onVineColumn && (keys['ArrowUp'] || keys['ClimbUp'])) {
+    player.climbing = true;
+    player.vy = 0;
+  }
+  if (player.climbing) {
+    if (!onVineColumn) player.climbing = false;
+    else {
+      if (keys['ArrowUp'] || keys['ClimbUp']) player.y -= 60 * dt;
+      if (keys['ArrowDown']) player.y += 60 * dt;
+      if (keys['ArrowLeft'] || keys['ArrowRight']) player.climbing = false;
+      if (player.y <= 0) {
+        player.climbing = false;
+        switchWorld('sky', worlds.sky.spawn);
+        return;
+      }
+      if (player.y + player.h >= world.groundTop) {
+        player.y = world.groundTop - player.h;
+        player.climbing = false;
+      }
+      if (player.climbing) {
+        walkAnimTimer = 0;
+        return;
+      }
+    }
+  }
   player.crouching = !!keys['ArrowDown'] && player.onGround;
   if (player.crouching) {
     player.vx = 0;
@@ -604,7 +682,8 @@ function update(dt) {
     player.x += player.vx * dt;
     player.x = Math.max(0, Math.min(256 - player.w, player.x));
 
-    if ((keys['ArrowUp'] || keys[' ']) && player.onGround) {
+    const upForJump = keys[' '] || (keys['ArrowUp'] && !onVineColumn);
+    if (upForJump && player.onGround) {
       player.vy = JUMP_VELOCITY;
       player.onGround = false;
     }
@@ -616,6 +695,11 @@ function update(dt) {
   const landing = landOnPlatforms(player, newY);
   player.y = landing.y;
   player.onGround = landing.onGround;
+
+  if (currentWorldId === 'sky' && player.y > 260) {
+    switchWorld('overworld', { x: 160, y: -40 });
+    return;
+  }
 
   walkAnimTimer = player.vx !== 0 ? walkAnimTimer + dt : 0;
 
@@ -652,6 +736,17 @@ function render() {
 
   if (world.floor === 'ground') drawGround();
   else if (world.floor === 'brick') drawBrickFloor();
+  if (currentWorldId === 'sky') {
+    for (const s of world.solids) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.fillStyle = '#e0e8f0';
+      ctx.fillRect(s.x, s.y + s.h - 3, s.w, 3);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(s.x + 4, s.y - 4, s.w - 8, 4);
+    }
+  }
+  drawVine();
   for (const p of world.pipes) drawPipe(p);
   for (const block of world.blocks) {
     if (block.revealed) drawBlock(block);

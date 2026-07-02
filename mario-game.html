@@ -86,6 +86,13 @@
   @media (max-width: 600px) {
     #hint { display: none; }
     canvas { width: calc(100vw - 8px); }
+    #controller { padding: 8px; }
+    #dpad { grid-template-columns: 48px 48px 48px; grid-template-rows: 48px 48px 48px; }
+    #dpad button { font-size: 16px; }
+    #ab { gap: 10px; }
+    #btnB { width: 52px; height: 52px; font-size: 18px; }
+    #btnA { width: 64px; height: 64px; font-size: 18px; }
+    #btnReset { font-size: 10px; padding: 8px 10px; }
   }
 </style>
 </head>
@@ -526,7 +533,7 @@ function updateEnemies(dt) {
       if (e.state === 'hover') {
         const step = Math.min(40 * dt, Math.abs(px - ex));
         e.x += Math.sign(px - ex) * step;
-        if (Math.abs(px - ex) < 6) e.state = 'dive';
+        if (Math.abs(px - ex) < 6 && px >= 80) e.state = 'dive';
       } else if (e.state === 'dive') {
         e.y += 260 * dt;
         if (e.y + e.h >= world.groundTop) {

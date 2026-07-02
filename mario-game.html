@@ -229,6 +229,7 @@ let coinPops = [];
 let mushrooms = [];
 let transition = null;
 let pipeAnim = null;
+let pipeLockout = false;
 
 function getSolids() {
   return [...world.solids, ...world.pipes, ...world.blocks.filter((b) => b.revealed)];
@@ -261,6 +262,7 @@ function switchWorld(destId, destSpawn) {
       mushrooms = [];
       coinPops = [];
       spawnEnemies();
+      pipeLockout = true;
     }
   };
 }
@@ -276,6 +278,11 @@ function resetGame() {
   coinPops = [];
   transition = null;
   pipeAnim = null;
+  pipeLockout = false;
+  powerupTimer = 0;
+  powerupFrame = 0;
+  mashTimer = 0;
+  mashTimestamps = [];
   player.x = world.spawn.x;
   player.y = world.spawn.y;
   player.vx = 0;
@@ -640,6 +647,7 @@ function checkCoinPickup() {
 }
 
 function checkPipeEntry() {
+  if (pipeLockout) return false;
   if (!player.onGround) return false;
   for (const p of world.pipes) {
     const cx = player.x + player.w / 2;
@@ -718,14 +726,16 @@ function update(dt) {
     return;
   }
 
+  if (pipeLockout && !keys['ArrowDown']) pipeLockout = false;
   if (keys['ArrowDown'] && checkPipeEntry()) return;
   updateVine(dt);
   const v = world.vine;
   const cx = player.x + player.w / 2;
-  const onVineColumn = v && v.progress >= 1 && cx >= v.x && cx <= v.x + 16;
+  const onVineColumn = v && v.progress >= 1 && cx >= v.x && cx <= v.x + 16 && player.y + player.h > vineTopY() && player.y < v.baseY + 16;
   if (!player.climbing && onVineColumn && (keys['ArrowUp'] || keys['ClimbUp'])) {
     player.climbing = true;
     player.vy = 0;
+    player.onGround = false;
   }
   if (player.climbing) {
     if (!onVineColumn) player.climbing = false;

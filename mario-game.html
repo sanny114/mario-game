@@ -87,7 +87,8 @@ function createWorlds() {
       coins: [],
       enemySpawns: [
         { type: 'walker', x: 90, y: 192, minX: 84, maxX: 120 },
-        { type: 'walker', x: 130, y: 192, minX: 125, maxX: 155 }
+        { type: 'walker', x: 130, y: 192, minX: 125, maxX: 155 },
+        { type: 'spiker', x: 128, homeY: 24 }
       ],
       vine: { x: 160, baseY: 140, growing: false, progress: 0 },
       spawn: { x: 40, y: 176 }
@@ -392,6 +393,30 @@ function updateEnemies(dt) {
       e.x += e.vx * dt;
       if (e.x <= e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
       if (e.x + e.w >= e.maxX) { e.x = e.maxX - e.w; e.vx = -Math.abs(e.vx); }
+    } else if (e.type === 'spiker') {
+      const px = player.x + player.w / 2;
+      const ex = e.x + e.w / 2;
+      if (e.state === 'hover') {
+        const step = Math.min(40 * dt, Math.abs(px - ex));
+        e.x += Math.sign(px - ex) * step;
+        if (Math.abs(px - ex) < 6) e.state = 'dive';
+      } else if (e.state === 'dive') {
+        e.y += 260 * dt;
+        if (e.y + e.h >= world.groundTop) {
+          e.y = world.groundTop - e.h;
+          e.state = 'rest';
+          e.restTimer = 0.5;
+        }
+      } else if (e.state === 'rest') {
+        e.restTimer -= dt;
+        if (e.restTimer <= 0) e.state = 'rise';
+      } else if (e.state === 'rise') {
+        e.y -= 30 * dt;
+        if (e.y <= e.homeY) {
+          e.y = e.homeY;
+          e.state = 'hover';
+        }
+      }
     }
   }
   enemies = enemies.filter((e) => !e.dead);

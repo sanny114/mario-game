@@ -92,6 +92,21 @@ function createWorlds() {
       ],
       vine: { x: 160, baseY: 140, growing: false, progress: 0 },
       spawn: { x: 40, y: 176 }
+    },
+    underground: {
+      bg: '#101820',
+      floor: 'brick',
+      groundTop: 208,
+      solids: [{ x: 0, y: 208, w: 256, h: 32 }],
+      pipes: [{ x: 208, y: 160, w: 32, h: 48, dest: 'overworld', destSpawn: { x: 208, y: 128 } }],
+      blocks: [],
+      coins: [
+        { x: 64, y: 160, taken: false }, { x: 88, y: 160, taken: false }, { x: 112, y: 160, taken: false }, { x: 136, y: 160, taken: false }, { x: 160, y: 160, taken: false },
+        { x: 64, y: 184, taken: false }, { x: 88, y: 184, taken: false }, { x: 112, y: 184, taken: false }, { x: 136, y: 184, taken: false }, { x: 160, y: 184, taken: false }
+      ],
+      enemySpawns: [],
+      vine: null,
+      spawn: { x: 16, y: 0 }
     }
   };
 }
@@ -188,6 +203,18 @@ function drawGround() {
       ctx.fillStyle = '#d97a34';
       ctx.fillRect(x + 1, y + 1, 2, 2);
       ctx.fillRect(x + 9, y + 9, 2, 2);
+    }
+  }
+}
+
+function drawBrickFloor() {
+  for (let x = 0; x < 256; x += 16) {
+    for (let y = world.groundTop; y < 240; y += 16) {
+      ctx.fillStyle = '#2c4870';
+      ctx.fillRect(x, y, 16, 16);
+      ctx.fillStyle = '#182848';
+      ctx.fillRect(x, y, 16, 2);
+      ctx.fillRect(x + ((y / 16) % 2 === 0 ? 8 : 0), y, 2, 16);
     }
   }
 }
@@ -507,6 +534,20 @@ function checkCoinPickup() {
   }
 }
 
+function checkPipeEntry() {
+  if (!player.onGround) return false;
+  for (const p of world.pipes) {
+    const cx = player.x + player.w / 2;
+    if (cx > p.x && cx < p.x + p.w && Math.abs(player.y + player.h - p.y) < 2) {
+      gameState = 'pipe';
+      pipeAnim = { t: 0, dur: 0.6, pipe: p };
+      player.vx = 0;
+      return true;
+    }
+  }
+  return false;
+}
+
 function update(dt) {
   if (gameState === 'transition') {
     transition.t += dt;
@@ -521,6 +562,16 @@ function update(dt) {
     return;
   }
   if (gameState === 'gameover') return;
+  if (gameState === 'pipe') {
+    pipeAnim.t += dt;
+    player.y += (34 / pipeAnim.dur) * dt;
+    if (pipeAnim.t >= pipeAnim.dur) {
+      const p = pipeAnim.pipe;
+      pipeAnim = null;
+      switchWorld(p.dest, p.destSpawn);
+    }
+    return;
+  }
   if (invincibleTimer > 0) invincibleTimer = Math.max(0, invincibleTimer - dt);
   for (const p of coinPops) {
     p.t += dt;
@@ -538,6 +589,7 @@ function update(dt) {
     return;
   }
 
+  if (keys['ArrowDown'] && checkPipeEntry()) return;
   player.crouching = !!keys['ArrowDown'] && player.onGround;
   if (player.crouching) {
     player.vx = 0;
@@ -599,6 +651,7 @@ function render() {
   ctx.fillRect(0, 0, 256, 240);
 
   if (world.floor === 'ground') drawGround();
+  else if (world.floor === 'brick') drawBrickFloor();
   for (const p of world.pipes) drawPipe(p);
   for (const block of world.blocks) {
     if (block.revealed) drawBlock(block);
@@ -633,7 +686,16 @@ function render() {
     const size = playerPower === 'big' ? 38 : 32;
     const dx = Math.round(player.x + (player.w - size) / 2);
     const dy = Math.round(player.y + player.h - size);
-    drawCharacter(row, frame, dx, dy, size, size, player.facing);
+    if (gameState === 'pipe' && pipeAnim) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, 256, pipeAnim.pipe.y);
+      ctx.clip();
+      drawCharacter(row, frame, dx, dy, size, size, player.facing);
+      ctx.restore();
+    } else {
+      drawCharacter(row, frame, dx, dy, size, size, player.facing);
+    }
   }
 
   drawHUD();
